@@ -6,9 +6,10 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://sat-preview-api.vercel.app data:; connect-src https://sat-preview-api.vercel.app; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' https://sat-preview-api.vercel.app data:; connect-src https://sat-preview-api.vercel.app; base-uri 'none'; form-action 'none'">
 <title>Question preview</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -17,7 +18,6 @@
   <form class="card dialog">
     <span class="tile"><svg><use href="icons.svg#lock"/></svg></span>
     <h1>Question preview</h1>
-    <p class="muted">Enter the password to open the questions.</p>
     <label for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required>
     <p id="pwerr" class="err" role="alert"></p>
@@ -34,6 +34,8 @@
 </div>
 <div id="scrim" hidden></div>
 <script src="config.js"></script>
+<script src="katex/katex.min.js"></script>
+<script src="graph.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
