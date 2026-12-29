@@ -7,7 +7,7 @@ const PER_PAGE = 20, STORE = "sat-preview-key";
 const SKILL = 0, SOURCE = 1, YEAR = 2, TEST = 3, NO = 4, FLAGS = 5, LEVEL = 6, ID = 7, AI = 4;
 const CHOICE = 1, PICTURE = 2, REPEAT = 4, UNSURE = 8;
 
-let set = "", drawnSet = null, key = null, cat = null, shown = [], current = -1, reveal = false, pick = "", route = "";
+let set = "", key = null, cat = null, shown = [], current = -1, reveal = false, pick = "", route = "";
 const chunks = new Map();
 const url = (p) => `${window.API}/d/${key}/${p}`;
 const store = { get() { try { return localStorage.getItem(STORE); } catch { return null; } }, set(v) { try { v ? localStorage.setItem(STORE, v) : localStorage.removeItem(STORE); } catch { /* private window */ } } };
@@ -66,35 +66,36 @@ async function open() {
   cat.tree = {};
   cat.skills.forEach(([s, sec, dom], i) => { ((cat.tree[sec] ??= {})[dom] ??= []).push(i); });
   $("#signin").hidden = true; $("#app").hidden = false;
-  drawnSet = null; render();
+  drawNav(); render();
 }
 
 /* navigation */
-const inSet = (q) => (q[SOURCE] === AI) === (set === "ai"), pre = () => set ? `set=${set}&` : "", home = () => set ? "#/ai" : "#/";
-const sum = (ids) => ids.reduce((a, i) => a + cat.bySkill[i], 0);
+const inSet = (q) => (q[SOURCE] === AI) === (set === "ai"), pre = (s = set) => s ? `set=${s}&` : "";
+const sum = (ids, s = set) => ids.reduce((a, i) => a + cat.counts[s][i], 0), sets = () => [["", "Course questions", "cap"], ...(cat.has ? [["ai", "AI-Assisted Questions", "ai"]] : [])];
 const SECTIONS = { "Reading and Writing": ["rw", "rw"], Math: ["math", "math"] };
 function drawNav() {
-  if (drawnSet === set) return; drawnSet = set; cat.bySkill = cat.counts[set];
-  let h = `<a class="item" href="#/">${icon("home")}<span>Course questions</span><span class="cap">${num(cat.counts[""].reduce((a, b) => a + b))}</span></a>` + (cat.has ? `<a class="item" href="#/ai">${icon("ai")}<span>AI-Assisted Questions</span><span class="cap">${num(cat.counts.ai.reduce((a, b) => a + b))}</span></a>` : "");
-  for (const [sec, doms] of Object.entries(cat.tree)) {
-    if (!sum(Object.values(doms).flat())) continue;
-    const [id, ic] = SECTIONS[sec];
-    h += `<button class="item" aria-expanded="false" data-g="${id}">${icon(ic)}<span>${sec}</span><svg class="chev" aria-hidden="true"><use href="icons.svg#down"/></svg></button><div id="g-${id}" hidden>
-      <a class="item sub" href="#/browse?${pre()}sec=${id}"><span>All ${sec}</span><span class="cap">${num(sum(Object.values(doms).flat()))}</span></a>`;
-    for (const [d, ids] of Object.entries(doms)) h += `<div class="grp">${d}</div>` + ids.map((i) => `<a class="item sub" href="#/browse?${pre()}skill=${i}"><span>${cat.skills[i][0]}</span><span class="cap">${num(cat.bySkill[i])}</span></a>`).join("");
-    h += "</div>";
+  let h = `<a class="item" href="#/">${icon("home")}<span>Overview</span></a>`;
+  for (const [st, name, pic] of sets()) {
+    h += `<a class="item set" href="#/browse?${pre(st)}">${icon(pic)}<span>${name}</span><span class="cap">${num(cat.counts[st].reduce((a, b) => a + b))}</span></a>`;
+    for (const [sec, doms] of Object.entries(cat.tree)) {
+      const all = Object.values(doms).flat(), [sid, ic] = SECTIONS[sec], id = st + sid;
+      if (!sum(all, st)) continue;
+      h += `<button class="item" aria-expanded="false" data-g="${id}">${icon(ic)}<span>${sec}</span><svg class="chev" aria-hidden="true"><use href="icons.svg#down"/></svg></button><div id="g-${id}" hidden>
+      <a class="item sub" href="#/browse?${pre(st)}sec=${sid}"><span>All ${sec}</span><span class="cap">${num(sum(all, st))}</span></a>`;
+      for (const [d, ids] of Object.entries(doms)) h += `<div class="grp">${d}</div>` + ids.map((i) => `<a class="item sub" href="#/browse?${pre(st)}skill=${i}"><span>${cat.skills[i][0]}</span><span class="cap">${num(cat.counts[st][i])}</span></a>`).join("");
+      h += "</div>";
+    }
   }
-  h += `<button class="item" id="rand">${icon("random")}<span>Random question</span></button><button class="item push" id="signout">${icon("out")}<span>Sign out</span></button>`;
+  h += `<button class="item push" id="signout">${icon("out")}<span>Sign out</span></button>`;
   $("#nav").innerHTML = h;
 }
 const group = (id, on) => { $(`[data-g=${id}]`).setAttribute("aria-expanded", on); $(`#g-${id}`).hidden = !on; };
 const drawer = (on) => { $("#nav").classList.toggle("open", on); $("#scrim").hidden = !on; $("#menu").setAttribute("aria-expanded", on); };
-const random = () => { let i; do i = Math.floor(Math.random() * cat.total); while (!inSet(cat.index[i])); go({ set, skill: cat.index[i][SKILL], q: i }); };
+const random = (s) => { set = s; let i; do i = Math.floor(Math.random() * cat.total); while (!inSet(cat.index[i])); go({ set, skill: cat.index[i][SKILL], q: i }); };
 $("#nav").addEventListener("click", (e) => {
   const g = e.target.closest("[data-g]"), t = e.target.closest("a,button");
   if (g) return group(g.dataset.g, g.getAttribute("aria-expanded") !== "true");
   if (t?.id === "signout") return drawer(false), signOut("");
-  if (t?.id === "rand") random();
   if (t) drawer(false);
 });
 $("#menu").onclick = () => drawer(!$("#nav").classList.contains("open"));
@@ -107,33 +108,36 @@ const go = (p) => { location.hash = link(p); };
 addEventListener("hashchange", () => cat && render());
 function render() {
   const p = params(), browse = location.hash.startsWith("#/browse");
-  set = cat.has && (location.hash === "#/ai" || p.set === "ai") ? "ai" : ""; drawNav();
+  set = browse && cat.has && p.set === "ai" ? "ai" : "";
   document.querySelectorAll("#nav a").forEach((a) => {
-    const h = a.getAttribute("href"), on = browse ? h === `#/browse?${pre()}` + (p.skill != null ? `skill=${p.skill}` : `sec=${p.sec}`) : h === home();
+    const h = a.getAttribute("href"), on = browse ? h === `#/browse?${pre()}` + (p.skill != null ? `skill=${p.skill}` : p.sec ? `sec=${p.sec}` : "") : h === "#/";
     on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-    if (on && browse) group(a.closest("[id^=g-]").id.slice(2), true);
+    const g = on && a.closest("[id^=g-]"); if (g) group(g.id.slice(2), true);
   });
   browse ? browsePage(p) : overview();
 }
 
-/* overview */
+/* overview: the course's questions and the AI-assisted ones on one page */
 function overview() {
   route = "home"; document.title = "Question preview";
-  const ai = set === "ai", x = cat.index.filter(inSet), count = (f) => x.reduce((n, q) => n + (f(q) ? 1 : 0), 0), top = Math.max(...cat.bySkill);
-  const stats = ai ? [["Questions", x.length], ["Hard", count((q) => q[LEVEL] === 3)], ["Hard, share", Math.round(count((q) => q[LEVEL] === 3) / x.length * 100), "%"], ["Skills", cat.bySkill.filter(Boolean).length], ["Sources cited", cat.sourcesCited]] : [["Questions", x.length], ["Unique questions", cat.unique], ["Tests", cat.tests.length], ["Skills", cat.skills.length], ["Pictures", cat.pictures]];
-  const sections = Object.entries(cat.tree).filter(([, doms]) => sum(Object.values(doms).flat())).map(([sec, doms]) => `<section class="card sec"><div class="sec-h"><h2>${sec}</h2><b>${num(sum(Object.values(doms).flat()))}</b></div>` +
-    Object.entries(doms).map(([d, ids]) => `<div class="dom"><div class="dom-h"><h3>${d}</h3><span>${num(sum(ids))}</span></div>` +
-      ids.map((i) => `<a class="row" href="#/browse?${pre()}skill=${i}"><span>${cat.skills[i][0]}</span><span class="num">${num(cat.bySkill[i])}</span>${icon("right")}<i style="--w:${Math.max(1, cat.bySkill[i] / top * 100).toFixed(1)}%"></i></a>`).join("") + "</div>").join("") + "</section>").join("");
-  const src = ai ? [1, 2, 3].map((l) => [LEVELS[l], count((q) => q[LEVEL] === l), `level=${l}`]) : cat.sources.slice(0, AI).map((s, i) => [s, count((q) => q[SOURCE] === i), `src=${i}`]);
-  const years = [...new Set(x.map((q) => q[YEAR]))].filter(Boolean).sort().map((y) => [`Dated ${y}`, count((q) => q[YEAR] === y), `year=${y}`]);
-  const table = (t, rows) => { const m = Math.max(...rows.map((r) => r[1])); return `<section class="card sec"><h2>${t}</h2><div class="dom">` + rows.map(([a, n, l]) => `<a class="row" href="#/browse?${pre()}${l}"><span>${a}</span><span class="num">${num(n)}</span>${icon("right")}<i style="--w:${n / m * 100}%"></i></a>`).join("") + "</div></section>"; };
+  const both = sets(), ids = cat.skills.map((_, i) => i), total = (i) => both.reduce((n, [s]) => n + cat.counts[s][i], 0), top = Math.max(...ids.map(total));
+  const own = { "": cat.index.filter((q) => q[SOURCE] !== AI), ai: cat.index.filter((q) => q[SOURCE] === AI) }, count = (s, f) => own[s].reduce((n, q) => n + (f(q) ? 1 : 0), 0);
+  const stats = { "": [["Questions", own[""].length], ["Unique", cat.unique], ["Tests", cat.tests.length], ["Pictures", cat.pictures]], ai: [["Questions", own.ai.length], ["Reading and Writing", 0], ["Math", 0], ["Sources cited", cat.sourcesCited]] };
+  Object.values(cat.tree).forEach((d, i) => { stats.ai[i + 1][1] = sum(Object.values(d).flat(), "ai"); });
+  const banks = both.map(([s, name, pic]) => `<section class="card hero"><div class="hero-top"><span class="tile">${icon(pic)}</span><div><h2>${name}</h2></div></div>
+      <dl class="stats">${stats[s].map(([a, b]) => `<div><dt>${a}</dt><dd>${num(b)}</dd></div>`).join("")}</dl>
+      <div class="cta"><a class="btn primary" href="#/browse?${pre(s)}">Browse questions</a><button class="btn" data-random="${s}">Random question</button></div></section>`).join("");
+  const heads = both.map(([s]) => `<span class="key k${s}">${s ? "AI-Assisted" : "Course"}</span>`).join("");
+  const cells = (name, list, l) => both.map(([s]) => { const n = sum(list, s); return n ? `<a class="n" href="#/browse?${pre(s)}${l}" aria-label="${name}, ${s ? "AI-Assisted" : "Course"}: ${num(n)} questions">${num(n)}</a>` : `<span class="n none">0</span>`; }).join("");
+  const sections = Object.entries(cat.tree).map(([sec, doms]) => `<section class="card sec"><div class="duo head"><h2>${sec}</h2>${heads}</div><div class="duo all"><span>All</span>${cells(sec, Object.values(doms).flat(), `sec=${SECTIONS[sec][0]}`)}</div>` +
+    Object.entries(doms).map(([d, list]) => `<div class="dom"><h3>${d}</h3>` + list.map((i) => `<div class="duo"><span>${cat.skills[i][0]}</span>${cells(cat.skills[i][0], [i], `skill=${i}`)}<i>${both.map(([s]) => `<b class="k${s}" style="width:${(cat.counts[s][i] / top * 100).toFixed(1)}%"></b>`).join("")}</i></div>`).join("") + "</div>").join("") + "</section>").join("");
+  const table = (t, s, rows) => { const m = Math.max(...rows.map((r) => r[1])); return `<section class="card sec"><h2>${t}</h2><div class="dom">` + rows.map(([a, n, l]) => `<a class="row" href="#/browse?${pre(s)}${l}"><span>${a}</span><span class="num">${num(n)}</span>${icon("right")}<i class="k${s}" style="--w:${n / m * 100}%"></i></a>`).join("") + "</div></section>"; };
+  const years = [...new Set(own[""].map((q) => q[YEAR]))].filter(Boolean).sort().map((y) => [`Dated ${y}`, count("", (q) => q[YEAR] === y), `year=${y}`]);
   $("#main").innerHTML = `<div class="page"><h1>Overview</h1>
-    <section class="card hero"><div class="hero-top"><span class="tile">${icon("cap")}</span><div><h2>${ai ? "AI-Assisted Questions" : "SAT question bank"}</h2></div>
-      <div class="cta"><a class="btn primary" href="#/browse?${pre()}">Browse questions</a><button class="btn" id="r2">Random question</button></div></div>
-      <dl class="stats">${stats.map(([a, b, u = ""]) => `<div><dt>${a}</dt><dd>${num(b)}${u}</dd></div>`).join("")}</dl></section>
+    <div class="two">${banks}</div>
     <div class="two">${sections}</div>
-    <div class="two">${table(ai ? "Level" : "Source", src)}${ai ? "" : table("Year in the test name", years)}</div></div>`;
-  $("#r2").onclick = random; $("#main").scrollTop = 0;
+    <div class="two more">${table("Course questions by source", "", cat.sources.slice(0, AI).map((a, i) => [a, count("", (q) => q[SOURCE] === i), `src=${i}`]))}${table("Course questions by year", "", years)}${cat.has ? table("AI-Assisted Questions by level", "ai", [1, 2, 3].map((l) => [LEVELS[l], count("ai", (q) => q[LEVEL] === l), `level=${l}`])) : ""}</div></div>`;
+  document.querySelectorAll("[data-random]").forEach((b) => { b.onclick = () => random(b.dataset.random); }); $("#main").scrollTop = 0;
 }
 
 /* browse */
