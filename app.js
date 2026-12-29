@@ -33,7 +33,7 @@ function tex(s) {
 const paras = (s) => tex(s).split("\n").map((p) => `<p>${p}</p>`).join("");
 const body = (q) => q.x ? paras(q.x) + (q.tb ? `<div class="tw"><table>${q.tb.map((r) => `<tr>${r.map((c) => `<td>${tex(c)}</td>`).join("")}</tr>`).join("")}</table></div>` : "") + (q.q ? `<p>${tex(q.q)}</p>` : "") : withPictures(q.b);
 const option = (q, h) => q.x ? `<p>${tex(h)}</p>` : h ? withPictures(h) : '<span class="muted">See the picture above</span>';
-const brief = (q) => q.x ? q.x.replace(/\\\$/g, "\u0001").replace(/\$/g, "").replace(/\u0001/g, "$").replace(/\\(frac)\{([^{}]*)\}\{([^{}]*)\}/g, "$2/$3").replace(/\\[a-z]+ ?|[{}]|<\/?u>/g, "") : q.ocr ? q.ocr : words(q.b);
+const brief = (q) => q.x ? q.x.replace(/\\\$/g, "\u0001").replace(/\$/g, "").replace(/\u0001/g, "$").replace(/\\(frac)\{([^{}]*)\}\{([^{}]*)\}/g, "$2/$3").replace(/\\(ell|le|ge|ne|pi|theta|cdot|times|sqrt|circ|triangle|angle|overline)(?![a-z])/g, (_, w) => ({ ell: "ℓ", le: "≤", ge: "≥", ne: "≠", pi: "π", theta: "θ", cdot: "·", times: "×", sqrt: "√", circ: "°", triangle: "△", angle: "∠" })[w] ?? "").replace(/\\[a-z]+ ?|[{}]|<\/?u>/g, "") : q.ocr ? q.ocr : words(q.b);
 
 /* answers given, kept in this browser: id -> [given, 1 right / 0 wrong] */
 const LOG = "sat-preview-answers";
