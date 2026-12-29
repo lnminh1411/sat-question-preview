@@ -13,7 +13,7 @@ const vari = (a, d) => sum(a.map((x) => (x - mean(a)) ** 2)) / (a.length - d), g
 const AGG = { mean, average: mean, median: (a) => quant(a, .5), total: sum, sum, length: (a) => a.length, count: (a) => a.length, min: (a) => Math.min(...a), max: (a) => Math.max(...a), stdev: (a) => Math.sqrt(vari(a, 1)), stdevp: (a) => Math.sqrt(vari(a, 0)),
   var: (a) => vari(a, 1), varp: (a) => vari(a, 0), mad: (a) => mean(a.map((x) => Math.abs(x - mean(a)))), sort: sorted, unique: (a) => [...new Set(a)] };
 const FN2 = { mod: (a, b) => a - b * Math.floor(a / b), gcd, lcm: (a, b) => Math.abs(a * b) / gcd(a, b), nCr: (n, k) => fact(n) / fact(k) / fact(n - k), nPr: (n, k) => fact(n) / fact(n - k), round: (x, d = 0) => { const p = 10 ** d; return Math.round((x + Number.EPSILON * Math.sign(x)) * p) / p; } };
-const NAMES = new Set([...Object.keys(FN1), ...Object.keys(AGG), ...Object.keys(FN2), "polygon", "quartile", "quantile", "log", "stddev", "corr"]);
+const NAMES = new Set([...Object.keys(FN1), ...Object.keys(AGG), ...Object.keys(FN2), "polygon", "join", "quartile", "quantile", "log", "stddev", "corr"]);
 
 /* ---------- text -> tokens ---------- */
 function lex(src) {
@@ -23,7 +23,7 @@ function lex(src) {
   while (i < s.length) {
     const c = s[i]; let m;
     if (/\s/.test(c)) { i++; continue; }
-    if ((m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i)))) { push("num", +m[0]); i += m[0].length; continue; }
+    if ((m = /^(\d+(?:\.(?!\.)\d*)?|\.\d+)/.exec(s.slice(i)))) { push("num", +m[0]); i += m[0].length; continue; }
     if (c === "\\") {
       m = /^\\([a-zA-Z]+|[%{}|])/.exec(s.slice(i)); if (!m) throw new Error("unknown command"); i += m[0].length; const n = m[1];
       if (n === "operatorname" || n === "mathrm" || n === "text") { const g = /^\s*\{([^}]*)\}/.exec(s.slice(i)); if (!g) throw new Error("name missing"); i += g[0].length; push("name", g[1].trim()); }
@@ -42,7 +42,7 @@ function lex(src) {
     if (c === "<" || c === ">") { const e = s[i + 1] === "="; push("rel", c + (e ? "=" : "")); i += e ? 2 : 1; continue; }
     if (c === "=") { push("rel", "="); i++; continue; } if (c === "~") { push("rel", "~"); i++; continue; } if (c === "≤" || c === "≥") { push("rel", c === "≤" ? "<=" : ">="); i++; continue; }
     if (s.startsWith("...", i)) { push("op", "..."); i += 3; continue; }
-    if ("+-*/^(),[]{}|!:%'".includes(c)) { push(c === "{" || c === "}" ? "brace" : "op", c); i++; continue; }
+    if ("+-*/^(),[]{}|!:%'_".includes(c)) { push(c === "{" || c === "}" ? "brace" : "op", c); i++; continue; }
     throw new Error(`"${c}" is not supported`);
   }
   return out;
@@ -67,36 +67,40 @@ function parse(tokens) {
     let a = unary();
     for (;;) {
       if (is("*")) { i++; const l = a, r = unary(); a = (e) => lift((x, y) => x * y, l(e), r(e)); }
-      else if (is("/")) { i++; const l = a, r = unary(); a = (e) => lift((x, y) => x / y, l(e), r(e)); }
+      else if (is("/")) { i++; const l = a, r = unary(), t = r.times; a = t ? (e) => e.fn?.[t[0]] ? lift((x, y) => x / y, l(e), r(e)) : lift((x, y, z) => x / y * z, l(e), need(e, t[0]), t[1](e)) : (e) => lift((x, y) => x / y, l(e), r(e)); }
       else if (is("{", "op")) { const c = braces(), l = a; a = (e) => c(e) === undefined ? NaN : l(e); }          // restriction y=x{x>0}
       else if (starts()) { const l = a, r = power(); a = (e) => lift((x, y) => x * y, l(e), r(e)); }
       else return a;
     }
   }
   function unary() { if (is("-")) { i++; const r = unary(); return (e) => lift((x) => -x, r(e)); } if (is("+")) { i++; return unary(); } return power(); }
+  // a(x-h)^2 with a number a: the sign after the bracket belongs to the bracket only. f(x)^2 with a function f: to the whole call.
+  const onto = (l, op) => { if (!l.times) return op(l); const [n, arg] = l.times, whole = op(l), inner = op(arg); return (e) => e.fn?.[n] ? whole(e) : lift((x, y) => x * y, need(e, n), inner(e)); };
   function power() {
     let a = post(atom());
     if (is("^")) { i++;
-      if (is("{", "brace") && tokens[i + 1]?.v === "deg") { i += 2; eat("}"); const l = a; return (e) => lift((x) => x * Math.PI / 180, l(e)); }
-      if (is("deg")) { i++; const l = a; return (e) => lift((x) => x * Math.PI / 180, l(e)); }
-      const l = a, neg = is("-") && ++i, r = group(); a = post((e) => lift((x, y) => { const p = neg ? -y : y; if (x < 0 && !Number.isInteger(p)) { const q = [3, 5, 7, 9].find((d) => Math.abs(p * d - Math.round(p * d)) < 1e-9); if (q) { const n = Math.round(p * q); return (n % 2 ? -1 : 1) * Math.abs(x) ** p; } } return x ** p; }, l(e), r(e))); }
+      if (is("{", "brace") && tokens[i + 1]?.v === "deg") { i += 2; eat("}"); return onto(a, (l) => (e) => lift((x) => x * Math.PI / 180, l(e))); }
+      if (is("deg")) { i++; return onto(a, (l) => (e) => lift((x) => x * Math.PI / 180, l(e))); }
+      const neg = is("-") && ++i, r = group(); a = post(onto(a, (l) => (e) => lift((x, y) => { const p = neg ? -y : y; if (x < 0 && !Number.isInteger(p)) { const q = [3, 5, 7, 9].find((d) => Math.abs(p * d - Math.round(p * d)) < 1e-9); if (q) { const n = Math.round(p * q); return (n % 2 ? -1 : 1) * Math.abs(x) ** p; } } return x ** p; }, l(e), r(e)))); }
     return a;
   }
   function post(a) {
     for (;;) {
-      if (is("!")) { i++; const l = a; a = (e) => lift(fact, l(e)); }
+      if (is("!")) { i++; a = onto(a, (l) => (e) => lift(fact, l(e))); }
+      else if (is("deg")) { i++; a = onto(a, (l) => (e) => lift((x) => x * Math.PI / 180, l(e))); }
       else if (is("%")) { i++; if (tokens[i]?.t === "name" && tokens[i].v === "of" || tokens[i]?.v === "o" && tokens[i + 1]?.v === "f") { i += tokens[i].t === "name" ? 1 : 2; const l = a, r = unary(); return (e) => lift((x, y) => x / 100 * y, l(e), r(e)); } const l = a; a = (e) => lift((x) => x / 100, l(e)); }
-      else if (is("[")) { i++; const k = add(); eat("]"); const l = a; a = (e) => { const L = l(e), n = k(e); if (!isL(L)) throw new Error("not a list"); return isL(n) ? n.map((x) => L[x - 1]) : L[n - 1] ?? NaN; }; }
+      else if (is("[")) { i++; const s0 = i, l = a; let k = null, c = null; try { c = cond(); eat("]"); } catch { c = null; i = s0; try { k = add(); eat("]"); } catch { k = null; i = s0 - 1; k = atom(); } }
+        a = (e) => { const L = l(e); if (c) { const v = c(e); return L.filter((_, j) => isL(v) ? v[j] : v); } const n = k(e); if (!isL(L)) { if (isL(n)) return lift((x, y) => x * y, L, n); throw new Error("not a list"); } return isL(n) ? n.map((x) => L[x - 1]) : L[n - 1] ?? NaN; }; }
       else return a;
     }
   }
   function args() { eat("("); const a = [add()]; while (is(",")) { i++; a.push(add()); } eat(")"); return a; }
-  function cond() { const a = [add()], o = []; while (peek()?.t === "rel") { o.push(tokens[i++].v); a.push(add()); } if (!o.length) throw new Error("condition missing"); return (e) => { const v = a.map((f) => f(e)); return o.every((r, k) => REL[r](v[k], v[k + 1])); }; }
+  function cond() { const a = [add()], o = []; while (peek()?.t === "rel") { o.push(tokens[i++].v); a.push(add()); } if (!o.length) throw new Error("condition missing"); return (e) => { const v = a.map((f) => f(e)); return lift((...w) => o.every((r, k) => REL[r](w[k], w[k + 1])), ...v); }; }
   function braces() {                                  // {cond: value, cond: value, otherwise}
     i++; const parts = []; let other = null;
     for (;;) { const s0 = i; let c = null; try { c = cond(); } catch { i = s0; other = add(); }
       if (c) { let v = () => 1; if (is(":")) { i++; v = add(); } parts.push([c, v]); } if (is(",")) { i++; continue; } eat("}"); break; }
-    return (e) => { for (const [c, v] of parts) if (c(e)) return v(e); return other ? other(e) : undefined; };
+    return (e) => { const at = (k) => { if (k === parts.length) return other ? other(e) : undefined; const c = parts[k][0](e); if (!isL(c)) return c ? parts[k][1](e) : at(k + 1); return lift((q, u, w) => q ? u : w, c, parts[k][1](e), at(k + 1) ?? NaN); }; return at(0); };
   }
   function atom() {
     const t = tokens[i++]; if (!t) throw new Error("the line ends too early");
@@ -107,13 +111,14 @@ function parse(tokens) {
     if (t.t === "name") {
       const n = t.v;
       if (n === "sqrt") { let k = null; if (is("[")) { i++; k = add(); eat("]"); } const a = is("(") ? args()[0] : group(); return (e) => k ? lift((x, r) => x < 0 && r % 2 ? -((-x) ** (1 / r)) : x ** (1 / r), a(e), k(e)) : lift(Math.sqrt, a(e)); }
-      if (n === "log") { let b = () => 10; if (is("_")) i++; const a = is("(") ? args() : [unary()]; if (a[1]) b = a[1]; return (e) => lift((x, y) => Math.log(x) / Math.log(y), a[0](e), b(e)); }
+      if (n === "log") { let b = () => 10; if (is("_")) { i++; b = group(); } const a = is("(") ? args() : [unary()]; if (a[1]) b = a[1]; return (e) => lift((x, y) => Math.log(x) / Math.log(y), a[0](e), b(e)); }
       if (FN1[n]) { let p = null; if (is("^")) { i++; const neg = is("{", "brace") && tokens[i + 1]?.v === "-"; const q = neg ? (i += 2, add()) : group(); if (neg) eat("}"); p = [q, neg]; }
         const a = is("(") ? args()[0] : (() => { let x = power(); while (peek() && (peek().t === "num" || peek().t === "id" || peek().v === "frac")) { const l = x, r = power(); x = (e) => lift((u, v) => u * v, l(e), r(e)); } return x; })();
         const inv = { sin: Math.asin, cos: Math.acos, tan: Math.atan };
         if (p && p[1]) return (e) => lift(inv[n] ?? FN1[n], a(e)); return p ? (e) => lift((x, k) => FN1[n](x) ** k, a(e), p[0](e)) : (e) => lift(FN1[n], a(e)); }
       if (AGG[n]) { const a = args(); return (e) => { const v = a.length > 1 ? a.map((f) => f(e)) : a[0](e); if (!isL(v)) throw new Error(`${n} needs a list`); if (!v.length) return NaN; return AGG[n](v); }; }
       if (n === "polygon") { const a = args(); return (e) => { const v = a.flatMap((f) => f(e)); if (!v.every(isP)) throw new Error("a polygon needs points"); v.closed = true; return v; }; }
+      if (n === "join") { const a = args(); return (e) => a.flatMap((f) => f(e)); }
       if (n === "quartile") { const a = args(); return (e) => { const L = a[0](e), q = a[1](e); return q === 0 ? Math.min(...L) : q === 1 ? half(L, 0) : q === 2 ? quant(L, .5) : q === 3 ? half(L, 1) : Math.max(...L); }; }
       if (n === "quantile") { const a = args(); return (e) => quant(a[0](e), a[1](e)); }
       if (n === "corr") { const a = args(); return (e) => { const x = a[0](e), y = a[1](e), mx = mean(x), my = mean(y); return sum(x.map((v, k) => (v - mx) * (y[k] - my))) / Math.sqrt(sum(x.map((v) => (v - mx) ** 2)) * sum(y.map((v) => (v - my) ** 2))); }; }
@@ -123,7 +128,7 @@ function parse(tokens) {
     if (t.t === "id") {
       if (is("(")) {                                   // f(4) when f is a function, else multiplication
         const s0 = i; let a = null; try { a = args(); } catch { i = s0; }
-        if (a) { calls.add(t.v); if (t.v !== "x" && t.v !== "y") { const end = i; return (e) => { const f = e.fn?.[t.v]; if (f) return lift((...v) => f(...v), ...a.map((g) => g(e))); void end; if (a.length > 1) throw new Error(`${t.v} is not defined`); return lift((x, y) => x * y, need(e, t.v), a[0](e)); }; } vars.add(t.v); return (e) => lift((x, y) => x * y, need(e, t.v), a[0](e)); }
+        if (a) { const tag = (f) => { if (a.length === 1) f.times = [t.v, a[0]]; return f; }; calls.add(t.v); if (t.v !== "x" && t.v !== "y") return tag((e) => { const f = e.fn?.[t.v]; if (f) return f(...a.map((g) => g(e))); if (a.length > 1) throw new Error(`${t.v} is not defined`); return lift((x, y) => x * y, need(e, t.v), a[0](e)); }); vars.add(t.v); return tag((e) => lift((x, y) => x * y, need(e, t.v), a[0](e))); }
       }
       vars.add(t.v); return (e) => need(e, t.v);
     }
@@ -138,7 +143,7 @@ function parse(tokens) {
     if (t.v === "{") { const a = add(); eat("}"); return a; }
     throw new Error(`"${t.v}" is in the wrong place`);
   }
-  const need = (e, n) => { if (n in e) return e[n]; if (n === "e") return Math.E; throw new Error(`${n} has no value`); };
+  const need = (e, n) => { if (n in e) return e[n]?.lazy ? e[n].lazy(e) : e[n]; if (n === "e") return Math.E; throw new Error(`${n} has no value`); };
   const sides = [add()], rels = []; while (peek()?.t === "rel") { rels.push(tokens[i++].v); sides.push(add()); }
   if (i < tokens.length) throw new Error(`"${tokens[i].v}" is in the wrong place`);
   return { sides, rels, vars, calls };
@@ -173,7 +178,10 @@ function analyze(expr) {
   const env = { fn: {} }, lines = expr.map((src) => { try { return { src, ...parse(lex(src)) }; } catch (e) { try { return { src, ...parse(lex(`[${src}]`)) }; } catch { return { src, error: e.message }; } } });
   const free = (l, extra = []) => [...l.vars].filter((v) => !(v in env) && v !== "e" && !extra.includes(v));
   const only = (toks) => toks.length === 1 && toks[0].t === "id" ? toks[0].v : null;
-  let todo = lines.filter((l) => !l.error);
+  const DEF = /^\s*((?:[a-wzA-Z]|[xy](?=_))(?:_\{?\w+\}?)?)\s*=/, extra = [];
+  lines.forEach((l) => { const p = l.src.split(/,(?=\s*[a-zA-Z](?:_\{?\w+\}?)?\s*=)/); if (p.length > 1 && p.every((s) => DEF.test(s))) { p.forEach((s) => { try { extra.push({ src: s, ...parse(lex(s)) }); } catch { /* shown as text */ } }); delete l.error; l.kind = "text"; } });
+  const named = new Set([...lines, ...extra].map((l) => DEF.exec(l.src)?.[1].replace(/[{}]/g, "")).filter(Boolean));
+  let todo = [...extra, ...lines.filter((l) => !l.error && l.kind !== "text")];
   for (let pass = 0; pass < 8 && todo.length; pass++) {
     const later = [];
     for (const l of todo) {
@@ -187,18 +195,20 @@ function analyze(expr) {
           Object.assign(l, { kind: ps.length === 1 ? "curve" : "function", f: ps.length === 1 ? (x) => env.fn[n](x) : null, label: n }); continue;
         }
         if (l.rels[0] === "~") {
+          const early = [...l.vars].filter((v) => !(v in env) && named.has(v)); if (early.length) { later.push(l); l.wait = early; continue; }
           const rhs = parse(cut.slice(k + 1)), y = l.sides[0](env), ps = [...rhs.vars].filter((v) => !(v in env) && v !== "e"); if (!isL(y)) throw new Error("the left side of ~ must be a list");
           if (!ps.length) throw new Error("nothing to fit"); const r = fit(l.sides[1], y, ps, env); ps.forEach((n, j) => { env[n] = r.p[j]; });
           const xs = [...rhs.vars].find((v) => isL(env[v])); Object.assign(l, { kind: "fit", params: ps.map((n, j) => [n, r.p[j]]), r2: r.r2, f: xs ? (x) => l.sides[1]({ ...env, [xs]: x }) : null }); continue;
         }
         const undef = [...l.calls].filter((c) => !env.fn[c] && !(c in env) && !/^[xye]$/.test(c)); if (undef.length) { later.push(l); l.wait = undef; continue; }
-        const un = free(l, ["x", "y"]), hasX = l.vars.has("x"), hasY = l.vars.has("y");
+        const un = free(l, ["x", "y"]), hasX = l.vars.has("x") || [...l.vars].some((v) => env[v]?.lazy), hasY = l.vars.has("y");
         if (name && l.rels[0] === "=" && l.rels.length === 1 && !/^[xy]$/.test(name)) {
-          const deps = parse(cut.slice(k + 1)); const w = [...deps.vars].filter((v) => !(v in env) && v !== "e");
-          if (deps.vars.has(name) || w.some((v) => v === "x" || v === "y")) { if (w.every((v) => /^[xy]$/.test(v)) && !deps.vars.has("y")) { Object.assign(l, { kind: "curve", f: (x) => l.sides[1]({ ...env, x }) }); continue; } throw new Error("solve for this letter first"); }
+          const deps = parse(cut.slice(k + 1)); if ([...deps.vars].some((v) => env[v]?.lazy)) deps.vars.add("x"); const w = [...deps.vars].filter((v) => !(v in env) && v !== "e");
+          if (deps.vars.has(name) || w.some((v) => v === "x" || v === "y")) { if (w.every((v) => /^[xy]$/.test(v)) && !deps.vars.has("y") && !deps.vars.has(name)) { env[name] = { lazy: (e) => l.sides[1](e) }; Object.assign(l, { kind: "curve", f: (x) => l.sides[1]({ ...env, x }) }); continue; } throw new Error("solve for this letter first"); }
           if (w.length) { later.push(l); l.wait = w; continue; }
           env[name] = l.sides[1](env); Object.assign(l, { kind: "value", name, value: env[name] }); continue;
         }
+        if (un.length === 1 && l.vars.size === 1 && !l.calls.size && l.rels.join() === "=" && !named.has(un[0])) { Object.assign(l, { kind: "vertical", eq: (x) => { const e = { ...env, [un[0]]: x }; return l.sides[0](e) - l.sides[1](e); } }); l.eq(1.234); continue; }
         if (un.length) { later.push(l); l.wait = un; continue; }
         if (!l.rels.length) {
           if (hasY) throw new Error("this needs an equals sign");
