@@ -132,8 +132,7 @@ function overview() {
       <div class="cta"><a class="btn primary" href="#/browse?${pre()}">Browse questions</a><button class="btn" id="r2">Random question</button></div></div>
       <dl class="stats">${stats.map(([a, b, u = ""]) => `<div><dt>${a}</dt><dd>${num(b)}${u}</dd></div>`).join("")}</dl></section>
     <div class="two">${sections}</div>
-    <div class="two">${table(ai ? "Level" : "Source", src)}${ai ? "" : table("Year in the test name", years)}</div>
-    <section class="card note"><h3>About the labels</h3><p class="muted">${esc(ai ? cat.noteAi : cat.note)}</p></section></div>`;
+    <div class="two">${table(ai ? "Level" : "Source", src)}${ai ? "" : table("Year in the test name", years)}</div></div>`;
   $("#r2").onclick = random; $("#main").scrollTop = 0;
 }
 

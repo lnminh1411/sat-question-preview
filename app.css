@@ -78,7 +78,6 @@ main{overflow:auto;background:var(--layer);border:1px solid var(--card-line);bor
 .row:hover{background:var(--subtle)} .row svg{width:16px;height:16px;color:var(--text2)}
 .row .num{font-variant-numeric:tabular-nums} .row i{grid-column:1/-1;height:3px;border-radius:2px;background:rgba(0,0,0,.06);overflow:hidden}
 .row i::after{content:"";display:block;height:100%;width:var(--w);border-radius:2px;background:var(--accent);transform-origin:left;animation:grow var(--slow) var(--ease)}
-.note{margin-top:var(--s2);padding:var(--s2) var(--s3);display:grid;gap:4px}
 
 /* browse */
 .browse{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);height:100%}
